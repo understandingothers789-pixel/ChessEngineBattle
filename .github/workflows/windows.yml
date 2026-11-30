@@ -18,7 +18,7 @@ jobs:
           QT_QPA_PLATFORM: offscreen
       - run: pyinstaller --clean --noconfirm ChessEngineBattle.spec
       - name: Verify the Windows executable icon
-        run: python scripts/check_windows_icon.py src/nocturne_battle/assets/app.ico dist/ChessEngineBattle/ChessEngineBattle.exe
+        run: python scripts/check_windows_icon.py src/nocturne_battle/assets/app.ico dist/ChessEngineBattle/ChessEngineBattleRoundRobin.exe
       - name: Verify NumPy and SciPy are absent from the package
         shell: pwsh
         run: |
@@ -27,7 +27,7 @@ jobs:
           }
           if ($blocked) { throw "Unexpected native dependency: $blocked" }
       - name: Packaged Windows startup and render smoke test
-        run: python -c "import subprocess; subprocess.run(['dist/ChessEngineBattle/ChessEngineBattle.exe', '--smoke-test'], timeout=45, check=True)"
+        run: python -c "import subprocess; subprocess.run(['dist/ChessEngineBattle/ChessEngineBattleRoundRobin.exe', '--smoke-test'], timeout=45, check=True)"
         env:
           QT_QPA_PLATFORM: offscreen
       - name: Record build dependencies and signature status
@@ -35,11 +35,11 @@ jobs:
         run: |
           python --version | Out-File dist/ChessEngineBattle/BUILD-INFO.txt
           python -m pip freeze | Out-File -Append dist/ChessEngineBattle/BUILD-INFO.txt
-          Get-AuthenticodeSignature dist/ChessEngineBattle/ChessEngineBattle.exe | Select-Object Status, StatusMessage | Format-List | Out-File -Append dist/ChessEngineBattle/BUILD-INFO.txt
-          Get-FileHash dist/ChessEngineBattle/ChessEngineBattle.exe -Algorithm SHA256 | Format-List | Out-File -Append dist/ChessEngineBattle/BUILD-INFO.txt
+          Get-AuthenticodeSignature dist/ChessEngineBattle/ChessEngineBattleRoundRobin.exe | Select-Object Status, StatusMessage | Format-List | Out-File -Append dist/ChessEngineBattle/BUILD-INFO.txt
+          Get-FileHash dist/ChessEngineBattle/ChessEngineBattleRoundRobin.exe -Algorithm SHA256 | Format-List | Out-File -Append dist/ChessEngineBattle/BUILD-INFO.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: ChessEngineBattle-0.5.32-Windows
+          name: ChessEngineBattle-0.5.33-Windows
           path: dist/ChessEngineBattle/
   publish:
     name: Publish validated Windows ZIP
@@ -91,7 +91,7 @@ jobs:
           endpoint: ${{ vars.AZURE_SIGNING_ENDPOINT }}
           signing-account-name: ${{ vars.AZURE_SIGNING_ACCOUNT }}
           certificate-profile-name: ${{ vars.AZURE_SIGNING_PROFILE }}
-          files: ${{ github.workspace }}\dist\ChessEngineBattle\ChessEngineBattle.exe
+          files: ${{ github.workspace }}\dist\ChessEngineBattle\ChessEngineBattleRoundRobin.exe
           exclude-azure-cli-credential: false
       - name: Verify signature and build release ZIP
         if: steps.release.outputs.publish == 'true'
@@ -101,7 +101,7 @@ jobs:
           SIGNING_ENABLED: ${{ vars.WINDOWS_SIGNING_ENABLED }}
         run: |
           $root = "dist/ChessEngineBattle"
-          $exe = "$root/ChessEngineBattle.exe"
+          $exe = "$root/ChessEngineBattleRoundRobin.exe"
           $signature = Get-AuthenticodeSignature -FilePath $exe
           if ($env:SIGNING_ENABLED -eq 'true' -and $signature.Status -ne 'Valid') {
             throw "Requested Authenticode signing failed verification: $($signature.Status)"
@@ -128,7 +128,7 @@ jobs:
           QT_QPA_PLATFORM: offscreen
         run: |
           Expand-Archive -LiteralPath "release/ChessEngineBattle-$env:VERSION-Windows.zip" -DestinationPath extracted
-          $app = Start-Process -FilePath "extracted/ChessEngineBattle/ChessEngineBattle.exe" -ArgumentList '--smoke-test' -PassThru
+          $app = Start-Process -FilePath "extracted/ChessEngineBattle/ChessEngineBattleRoundRobin.exe" -ArgumentList '--smoke-test' -PassThru
           if (-not $app.WaitForExit(45000)) {
             $app.Kill()
             throw 'Release ZIP startup test timed out'
@@ -141,7 +141,7 @@ jobs:
           VERSION: ${{ steps.release.outputs.version }}
         run: |
           $zip = "release/ChessEngineBattle-$env:VERSION-Windows.zip"
-          $signature = (Get-AuthenticodeSignature 'dist/ChessEngineBattle/ChessEngineBattle.exe').Status
+          $signature = (Get-AuthenticodeSignature 'dist/ChessEngineBattle/ChessEngineBattleRoundRobin.exe').Status
           $lines = Get-Content CHANGELOG.md
           $notes = [System.Collections.Generic.List[string]]::new()
           $inVersion = $false
@@ -152,7 +152,7 @@ jobs:
           }
           $notes.Add('')
           $notes.Add("Windows desktop tests and startup from the extracted ZIP passed. Authenticode status: $signature.")
-          $notes.Add('Extract the whole ZIP and run ChessEngineBattle.exe. The SHA-256 checksum covers the ZIP.')
+          $notes.Add('Extract the whole ZIP and run ChessEngineBattleRoundRobin.exe. The SHA-256 checksum covers the ZIP.')
           $notes | Set-Content release/notes.md
           gh release create "v$env:VERSION" $zip "$zip.sha256" --target $env:GITHUB_SHA --title "Chess Engine Battle $env:VERSION" --notes-file release/notes.md
           if ($LASTEXITCODE -ne 0) { throw 'GitHub Release publication failed' }

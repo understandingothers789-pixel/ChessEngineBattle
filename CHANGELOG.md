@@ -1,3 +1,7 @@
+# 0.5.33
+
+- Rebuild the round-robin app with the executable name ChessEngineBattleRoundRobin.exe.
+
 # 0.5.32
 
 - Fresh Windows rebuild of the 1M-node round-robin update following a reported Smart App Control block.
