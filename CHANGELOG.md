@@ -1,3 +1,7 @@
+# 0.5.32
+
+- Fresh Windows rebuild of the 1M-node round-robin update following a reported Smart App Control block.
+
 # 0.5.31
 
 - Build a round robin from saved engine profiles, with one million nodes per move and MultiPV 1. Every pairing uses the same color-reversed openings. The experiment shows standings and per-match Elo estimates.
