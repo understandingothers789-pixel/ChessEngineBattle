@@ -1,3 +1,7 @@
+# 0.5.34
+
+- Rebuild using the Windows packaging and executable name from 0.5.29, retaining later time-odds and round-robin features.
+
 # 0.5.33
 
 - Rebuild the round-robin app with the executable name ChessEngineBattleRoundRobin.exe.
