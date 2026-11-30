@@ -58,7 +58,7 @@ class Window(QMainWindow):
         self.saved_opening_inputs = None
         self._closed = False
         db.recover()
-        self.setWindowTitle('Chess Engine Battle 0.5.34 · Engine Match & Analysis Studio')
+        self.setWindowTitle('Chess Engine Battle 0.5.35 · Engine Match & Analysis Studio')
         self.resize(1800, 1000)
         self.profiles = [Profile(**p) for p in db.get('profiles', [])]
         self.tournament = Tournament(db, self)
@@ -88,7 +88,7 @@ class Window(QMainWindow):
         brand.addWidget(emblem)
         brand.addWidget(title)
         brand.addStretch()
-        brand.addWidget(QLabel('0.5.34'))
+        brand.addWidget(QLabel('0.5.35'))
         outer.addLayout(brand)
         outer.setContentsMargins(18,14,18,12);outer.setSpacing(12)
         quick = QHBoxLayout();brand.addLayout(quick)
@@ -663,20 +663,29 @@ class Window(QMainWindow):
             name=self.profiles[index].name if 0<=index<len(self.profiles) else 'Choose a UCI engine'
             self.scoreboard.names[side].setText(name);self.scoreboard.names[side].setToolTip(name)
 
-    def load_engine(self, side):
-        path, _ = QFileDialog.getOpenFileName(self, 'Choose chess engine executable',
-            self.db.get('engine_directory',''), 'Windows engine (*.exe);;All files (*)' if sys.platform == 'win32' else 'All files (*)')
-        if not path:return
-        dialog = ProfileDialog(self, selected_path=path)
-        if dialog.exec() != QDialog.DialogCode.Accepted:return
-        self.profiles.append(dialog.profile)
-        self.db.put('profiles',[asdict(p) for p in self.profiles])
-        self.db.put('engine_directory',str(Path(path).parent))
+    def add_engine_profile(self, parent):
+        path, _ = QFileDialog.getOpenFileName(parent, 'Choose chess engine executable',
+            self.db.get('engine_directory', ''), 'Windows engine (*.exe);;All files (*)' if sys.platform == 'win32' else 'All files (*)')
+        if not path:
+            return None
+        dialog = ProfileDialog(parent, selected_path=path)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return None
+        profile = dialog.profile
+        self.profiles.append(profile)
+        self.db.put('profiles', [asdict(p) for p in self.profiles])
+        self.db.put('engine_directory', str(Path(profile.path).parent))
         self.populate_profiles()
-        self.engines[side].setCurrentIndex(len(self.profiles)-1)
-        if len(self.profiles)==1:self.engines[1-side].setCurrentIndex(0)
-        self.welcome.hide()
-        self.status.setText('Engine ready: '+dialog.profile.name+'. Both sides can use the same engine with different search budgets.')
+        return profile
+
+    def load_engine(self, side):
+        profile = self.add_engine_profile(self)
+        if profile is None:
+            return
+        self.engines[side].setCurrentIndex(len(self.profiles) - 1)
+        if len(self.profiles) == 1:
+            self.engines[1 - side].setCurrentIndex(0)
+        self.status.setText('Engine ready: ' + profile.name + '. Both sides can use the same engine with different search budgets.')
         self.workspace.setCurrentIndex(0)
         self.save_settings()
 
@@ -1279,17 +1288,20 @@ class Window(QMainWindow):
             except (ValueError, OSError) as exc:
                 self.error(str(exc))
 
-    def prepared_match(self, shared=None):
+    def prepared_match(self, shared=None, *, matchup=None, opening_setup=None):
         from .adjudication import DEFAULT_RULE
         from .review_tools import replay_openings
         from .sequential import start_test
 
-        profiles, limits = self.selected_profiles(), self.limits()
+        profiles, limits = matchup if matchup is not None else (self.selected_profiles(), self.limits())
         source = self.setup_source
         if shared is None:
             checkpoint, maximum = self.bounds()
             seed = self.seed.value()
-            if source and self.opening_inputs() == self.saved_opening_inputs:
+            if opening_setup is not None:
+                book, pairs = opening_setup
+                games = schedule(openings(book), pairs, seed, self.randomized.isChecked())
+            elif source and self.opening_inputs() == self.saved_opening_inputs:
                 games = replay_openings(source['games'])
                 book = source.get('opening_book')
             else:
@@ -1307,8 +1319,9 @@ class Window(QMainWindow):
             previous = shared.get('sprt')
             sprt = start_test(**{key: previous[key] for key in ('h0', 'h1', 'alpha', 'beta')}) if previous else None
 
-        state = new_match_state(profiles, limits, games, self.play_pv.value(), checkpoint,
-                                maximum, seed, multipv_b=self.play_pv_b.value())
+        multipv_a, multipv_b = (1, 1) if matchup is not None else (self.play_pv.value(), self.play_pv_b.value())
+        state = new_match_state(profiles, limits, games, multipv_a, checkpoint,
+                                maximum, seed, multipv_b=multipv_b)
         state.update(
             opening_book=book,
             randomized_openings=self.randomized.isChecked() if shared is None else shared.get('randomized_openings', False),

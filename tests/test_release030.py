@@ -294,3 +294,55 @@ def test_five_engine_round_robin_has_ten_paired_matches_and_standings(profile):
     table = round_robin_standings(result)
     assert table[0]['name'] == 'SF 15' and table[0]['points'] == 2
     assert next(row for row in table if row['name'] == 'SF 16')['losses'] == 2
+
+
+def test_round_robin_dialog_builds_from_checked_profiles(qtbot, db, profile, tmp_path):
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QApplication, QDialog, QDialogButtonBox, QLineEdit, QListWidget, QSpinBox
+
+    window = Window(db)
+    qtbot.addWidget(window)
+    window.profiles = [replace(profile, name=f'Stockfish {version}', id=str(version))
+                       for version in (21, 17, 15, 18, 20, 16, 19)]
+    window.populate_profiles()
+    for dropdown in window.engines:
+        dropdown.setCurrentIndex(-1)
+    window.book.setText('stale-opening-suite.epd')
+    opening_suite = tmp_path / 'tournament.epd'
+    opening_suite.write_text('rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq -\n')
+
+    def configure():
+        dialog = QApplication.activeModalWidget()
+        assert isinstance(dialog, QDialog)
+        try:
+            engines = dialog.findChild(QListWidget)
+            assert engines.count() == 7
+            assert all(engines.item(i).checkState() == Qt.CheckState.Unchecked
+                       for i in range(engines.count()))
+            search, nodes, book = dialog.findChildren(QLineEdit)[:3]
+            for version in range(15, 20):
+                search.setText(f'Stockfish {version}')
+                visible = [engines.item(i) for i in range(engines.count()) if not engines.item(i).isHidden()]
+                assert len(visible) == 1
+                visible[0].setCheckState(Qt.CheckState.Checked)
+            nodes.setText('100k')
+            book.setText(str(opening_suite))
+            dialog.findChild(QSpinBox).setValue(3)
+            build, = [button for button in dialog.findChild(QDialogButtonBox).buttons()
+                      if button.text() == 'Build schedule']
+            build.click()
+        finally:
+            if dialog.isVisible():
+                dialog.reject()
+
+    QTimer.singleShot(0, configure)
+    window.scaling.round_robin_button.click()
+    state = window.experiment.state
+    assert {p['id'] for p in state['participants']} == {'15', '16', '17', '18', '19'}
+    assert len(state['conditions']) == 10
+    assert '100,000 nodes' in state['label']
+    for match in state['conditions']:
+        assert len(match['games']) == 6
+        assert match['opening_book'] == str(opening_suite)
+        assert match['limits'] == [dict(mode='nodes', value=100_000, increment_ms=0)] * 2
+        assert match['multipv_by_side'] == [1, 1]

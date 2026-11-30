@@ -4,9 +4,9 @@ import math
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor,QPainter,QPen
-from PySide6.QtWidgets import QWidget,QVBoxLayout,QHBoxLayout,QLabel,QLineEdit,QPushButton,QTableWidget,QTableWidgetItem,QFileDialog,QAbstractItemView,QMessageBox,QHeaderView,QDialog,QListWidget,QListWidgetItem
+from PySide6.QtWidgets import QWidget,QVBoxLayout,QHBoxLayout,QLabel,QLineEdit,QPushButton,QTableWidget,QTableWidgetItem,QFileDialog,QAbstractItemView,QMessageBox,QHeaderView,QDialog,QListWidget,QListWidgetItem,QFormLayout,QSpinBox,QDialogButtonBox
 from .experiments import build_experiment, build_round_robin, round_robin_standings
-from .model import parse_budget,openings
+from .model import Limit, openings, parse_budget
 from .statistics import analyze
 from .runtime import playing_multipv
 from .studio import describe_limit
@@ -42,13 +42,14 @@ class ScalingPanel(QWidget):
         title = QLabel('Match experiments')
         title.setObjectName('sectionTitle')
         layout.addWidget(title)
-        label = QLabel('Queue the current Match Setup, then change either engine, limit or MultiPV and queue another. Every condition uses the first setup’s paired openings and match rules.')
+        self.round_robin_button = QPushButton('Set up round-robin tournament…')
+        self.round_robin_button.setObjectName('primaryAction')
+        self.round_robin_button.clicked.connect(self.build_round_robin)
+        layout.addWidget(self.round_robin_button)
+        label = QLabel('For custom head-to-head experiments, queue individual match setups below.')
         label.setWordWrap(True)
         label.setObjectName('muted')
         layout.addWidget(label)
-        self.round_robin_button = QPushButton('Build 1M-node round robin…')
-        self.round_robin_button.clicked.connect(self.build_round_robin)
-        layout.addWidget(self.round_robin_button)
         queue_actions = QHBoxLayout()
         self.queue_button = QPushButton('Queue current setup')
         self.queue_button.clicked.connect(self.queue_setup)
@@ -101,40 +102,120 @@ class ScalingPanel(QWidget):
         self.refresh()
     def build_round_robin(self):
         dialog = QDialog(self)
-        dialog.setWindowTitle('Choose round-robin engines')
+        dialog.setWindowTitle('Set up round-robin tournament')
+        dialog.resize(680, 540)
         layout = QVBoxLayout(dialog)
-        note = QLabel('Select the saved engine profiles to play each other. Every matchup uses 1,000,000 nodes, MultiPV 1, and the openings and rules from Match Setup.')
-        note.setWordWrap(True)
-        layout.addWidget(note)
-        engines = QListWidget()
-        engines.setSelectionMode(QAbstractItemView.SelectionMode.MultiSelection)
-        for profile in self.window.profiles:
-            item = QListWidgetItem(profile.name + ' · ' + profile.path)
-            item.setData(Qt.ItemDataRole.UserRole, profile.id)
-            item.setToolTip(profile.path)
-            engines.addItem(item)
-        layout.addWidget(engines)
-        build = QPushButton('Build round robin')
-        build.clicked.connect(dialog.accept)
-        layout.addWidget(build)
-        if dialog.exec() != QDialog.DialogCode.Accepted:
-            return
-        try:
-            ids = {item.data(Qt.ItemDataRole.UserRole) for item in engines.selectedItems()}
-            selected = [profile for profile in self.window.profiles if profile.id in ids]
-            if len(selected) < 2:
-                raise ValueError('Select at least two saved engine profiles.')
-            template = self.window.prepared_match()
-            state = build_round_robin(selected, template)
-            if self.confirm_new_queue():
-                self.runner.create(state)
-        except (ValueError, OSError, ArithmeticError) as exc:
-            self.window.error(str(exc))
 
-    def confirm_new_queue(self):
+        search = QLineEdit()
+        search.setPlaceholderText('Find an engine by profile name or executable path')
+        layout.addWidget(QLabel('Check the engines you want to enter.'))
+        layout.addWidget(search)
+        engines = QListWidget()
+        engines.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+        engines.setTextElideMode(Qt.TextElideMode.ElideMiddle)
+        layout.addWidget(engines, 1)
+        add_engine = QPushButton('Add engine from file…')
+        layout.addWidget(add_engine)
+
+        form = QFormLayout()
+        budget = QLineEdit('1M')
+        budget.setToolTip('Every engine gets this many nodes per move, with MultiPV 1.')
+        form.addRow('Nodes per move', budget)
+        book = QLineEdit(self.window.book.text())
+        book.setPlaceholderText('Starting position')
+        browse = QPushButton('Browse…')
+        book_row = QHBoxLayout()
+        book_row.addWidget(book, 1)
+        book_row.addWidget(browse)
+        form.addRow('Opening suite', book_row)
+        pairs = QSpinBox()
+        pairs.setRange(1, self.window.pairs.maximum())
+        pairs.setValue(self.window.pairs.value())
+        pairs.setToolTip('Each matchup plays two games per pair, with colors reversed.')
+        form.addRow('Opening pairs per matchup', pairs)
+        layout.addLayout(form)
+
+        summary = QLabel()
+        summary.setWordWrap(True)
+        layout.addWidget(summary)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
+        build = buttons.addButton('Build schedule', QDialogButtonBox.ButtonRole.AcceptRole)
+        layout.addWidget(buttons)
+
+        def checked_ids():
+            return {engines.item(i).data(Qt.ItemDataRole.UserRole)
+                    for i in range(engines.count())
+                    if engines.item(i).checkState() == Qt.CheckState.Checked}
+
+        def filter_engines(query):
+            for i in range(engines.count()):
+                item = engines.item(i)
+                item.setHidden(query.casefold().strip() not in item.text().casefold())
+
+        def update_summary():
+            count = len(checked_ids())
+            matchups = math.comb(count, 2)
+            games_per_matchup = pairs.value() * 2
+            summary.setText(f'{count} engines checked · {matchups:,} matchups · '
+                            f'{games_per_matchup:,} games per matchup · '
+                            f'{matchups * games_per_matchup:,} games total')
+            build.setEnabled(count >= 2)
+
+        def populate_engines(checked):
+            engines.blockSignals(True)
+            engines.clear()
+            for profile in sorted(self.window.profiles, key=lambda p: p.name.casefold()):
+                item = QListWidgetItem(f'{profile.name} · {profile.path}')
+                item.setData(Qt.ItemDataRole.UserRole, profile.id)
+                item.setToolTip(profile.path)
+                item.setCheckState(Qt.CheckState.Checked if profile.id in checked else Qt.CheckState.Unchecked)
+                engines.addItem(item)
+            engines.blockSignals(False)
+            filter_engines(search.text())
+            update_summary()
+
+        def import_engine():
+            profile = self.window.add_engine_profile(dialog)
+            if profile is not None:
+                search.clear()
+                populate_engines(checked_ids() | {profile.id})
+
+        def choose_book():
+            path, _ = QFileDialog.getOpenFileName(dialog, 'Choose opening suite',
+                                                  filter='Opening suites (*.pgn *.epd)')
+            if path:
+                book.setText(path)
+
+        def build_schedule():
+            ids = checked_ids()
+            selected = [profile for profile in self.window.profiles if profile.id in ids]
+            try:
+                nodes = parse_budget(budget.text())
+                limit = Limit('nodes', nodes)
+                template = self.window.prepared_match(
+                    matchup=(selected[:2], [limit, limit]),
+                    opening_setup=(book.text().strip(), pairs.value()))
+                state = build_round_robin(selected, template, nodes)
+                if self.confirm_new_queue(dialog):
+                    self.runner.create(state)
+                    dialog.accept()
+            except (ValueError, OSError, ArithmeticError) as exc:
+                QMessageBox.warning(dialog, 'Check tournament setup', str(exc))
+
+        search.textChanged.connect(filter_engines)
+        engines.itemChanged.connect(update_summary)
+        pairs.valueChanged.connect(update_summary)
+        add_engine.clicked.connect(import_engine)
+        browse.clicked.connect(choose_book)
+        buttons.accepted.connect(build_schedule)
+        buttons.rejected.connect(dialog.reject)
+        populate_engines(set())
+        dialog.exec()
+
+    def confirm_new_queue(self, parent=None):
         if not self.runner.state or not self.runner.state['conditions']:
             return True
-        return QMessageBox.question(self, 'Replace experiment queue',
+        return QMessageBox.question(parent or self, 'Replace experiment queue',
                                     'Start a new queue? The current conditions remain in Saved Matches.') == QMessageBox.StandardButton.Yes
 
     def queue_setup(self):

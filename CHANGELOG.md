@@ -1,3 +1,7 @@
+# 0.5.35
+
+- Set up a round-robin tournament in one window. Check saved engines, add missing executables, and choose nodes and openings while previewing the full schedule.
+
 # 0.5.34
 
 - Rebuild using the Windows packaging and executable name from 0.5.29, retaining later time-odds and round-robin features.

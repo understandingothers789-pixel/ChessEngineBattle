@@ -43,7 +43,7 @@ def build_round_robin(profiles, template, nodes=1_000_000):
         if test := template.get('sprt'):
             match['sprt'] = start_test(**{key: test[key] for key in ('h0', 'h1', 'alpha', 'beta')})
         conditions.append(match)
-    return dict(id=experiment_id, kind='round_robin', label='Round robin · 1,000,000 nodes per move',
+    return dict(id=experiment_id, kind='round_robin', label=f'Round robin · {nodes:,} nodes per move',
                 index=0, conditions=conditions, participants=[asdict(p) for p in profiles])
 
 
