@@ -5,6 +5,8 @@ Nocturne Chess implementation. No chess engines or NNUE networks are bundled.
 
 ## Build downloads
 
+- [Download Chess Engine Battle 0.5.32 for Windows](https://github.com/understandingothers789-pixel/ChessEngineBattle/releases/download/v0.5.32/ChessEngineBattle-0.5.32-Windows.zip) — fresh rebuild of the 1M-node round-robin update. Windows tests and startup from the extracted ZIP passed. Smart App Control acceptance on your PC is unverified. Unsigned. [SHA-256 checksum](https://github.com/understandingothers789-pixel/ChessEngineBattle/releases/download/v0.5.32/ChessEngineBattle-0.5.32-Windows.zip.sha256).
+
 - [Download Chess Engine Battle 0.5.31 for Windows](https://github.com/understandingothers789-pixel/ChessEngineBattle/releases/download/v0.5.31/ChessEngineBattle-0.5.31-Windows.zip) — build a multi-engine round robin at one million nodes per move. Windows tests and startup from the extracted ZIP passed. Unsigned.
 
 - [Download Chess Engine Battle 0.5.30 for Windows](https://github.com/understandingothers789-pixel/ChessEngineBattle/releases/download/v0.5.30/ChessEngineBattle-0.5.30-Windows.zip) — give either engine 1.5×, 2×, 3×, or 4× the starting time in Match Setup. Windows tests and startup from the extracted ZIP passed. This public release is unsigned. [SHA-256 checksum](https://github.com/understandingothers789-pixel/ChessEngineBattle/releases/download/v0.5.30/ChessEngineBattle-0.5.30-Windows.zip.sha256).
