@@ -1,3 +1,7 @@
+# 0.5.36
+
+- Put both engine pickers at the top of Match Setup, with clearly labeled buttons to load a new executable for either side. Open the round-robin tournament builder directly from Match Setup.
+
 # 0.5.35
 
 - Set up a round-robin tournament in one window. Check saved engines, add missing executables, and choose nodes and openings while previewing the full schedule.

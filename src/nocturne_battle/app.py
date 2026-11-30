@@ -58,7 +58,7 @@ class Window(QMainWindow):
         self.saved_opening_inputs = None
         self._closed = False
         db.recover()
-        self.setWindowTitle('Chess Engine Battle 0.5.35 · Engine Match & Analysis Studio')
+        self.setWindowTitle('Chess Engine Battle 0.5.36 · Engine Match & Analysis Studio')
         self.resize(1800, 1000)
         self.profiles = [Profile(**p) for p in db.get('profiles', [])]
         self.tournament = Tournament(db, self)
@@ -88,7 +88,7 @@ class Window(QMainWindow):
         brand.addWidget(emblem)
         brand.addWidget(title)
         brand.addStretch()
-        brand.addWidget(QLabel('0.5.35'))
+        brand.addWidget(QLabel('0.5.36'))
         outer.addLayout(brand)
         outer.setContentsMargins(18,14,18,12);outer.setSpacing(12)
         quick = QHBoxLayout();brand.addLayout(quick)
@@ -392,12 +392,15 @@ class Window(QMainWindow):
         self.setup_source_label.setWordWrap(True)
         self.setup_source_label.hide()
         config.addWidget(self.setup_source_label)
-        form = QFormLayout()
-        engine_group=QGroupBox('Engines and search limits');engine_group.setLayout(form);config.addWidget(engine_group)
-        self.limit_form=form
+        players_group = QGroupBox('Match engines')
+        players = QFormLayout(players_group)
+        players.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
+        config.addWidget(players_group)
         self.engines = [QComboBox(), QComboBox()]
-        engine_fields = []
         for side, engine_choice in enumerate(self.engines):
+            engine = f'Engine {"AB"[side]}'
+            engine_choice.setAccessibleName(f'{engine} saved profile')
+            engine_choice.setPlaceholderText('Choose a saved profile')
             engine_choice.currentIndexChanged.connect(self.refresh_engine_names)
             engine_choice.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
             engine_choice.setMinimumContentsLength(16)
@@ -405,11 +408,21 @@ class Window(QMainWindow):
             row = QHBoxLayout(field)
             row.setContentsMargins(0, 0, 0, 0)
             row.addWidget(engine_choice, 1)
-            load = button('Load…', lambda checked=False, i=side: self.load_engine(i), row)
-            load.setToolTip(f'Load a UCI executable for Engine {"AB"[side]}.')
+            load = button(f'Load {engine}…',
+                          lambda checked=False, i=side: self.load_engine(i, from_setup=True), row)
+            load.setToolTip(f'Choose a new executable and assign its profile to {engine}.')
             settings = button('Settings…', lambda checked=False, i=side: self.edit_engine_settings(i), row)
-            settings.setToolTip(f'Edit UCI options for Engine {"AB"[side]}.')
-            engine_fields.append(field)
+            settings.setAccessibleName(f'{engine} settings')
+            settings.setToolTip(f'Edit UCI options for {engine}.')
+            players.addRow(engine, field)
+        round_robin = QPushButton('Set up round-robin tournament…')
+        round_robin.clicked.connect(self.open_round_robin_setup)
+        players.addRow(round_robin)
+
+        engine_group = QGroupBox('Search limits')
+        form = QFormLayout(engine_group)
+        config.addWidget(engine_group)
+        self.limit_form = form
         management=QGroupBox('Manage saved engines (optional)')
         management.setCheckable(True);management.setChecked(False)
         management_layout=QVBoxLayout(management);management_body=QWidget()
@@ -442,7 +455,6 @@ class Window(QMainWindow):
         self.clock_bases, self.clock_increments, self.clock_fields = [], [], []
         for side, (mode, pv) in enumerate(zip((self.mode, self.mode_b), (self.play_pv, self.play_pv_b))):
             engine = f'Engine {"AB"[side]}'
-            form.addRow(engine, engine_fields[side])
             form.addRow(f'{engine} search mode', mode)
             form.addRow(f'{engine} search budget', self.budgets[side])
 
@@ -650,18 +662,23 @@ class Window(QMainWindow):
             initial = control.count() == 0
             control.blockSignals(True)
             control.clear()
-            control.addItems([p.name for p in self.profiles])
+            for profile in self.profiles:
+                control.addItem(profile.name)
+                control.setItemData(control.count() - 1, profile.path, Qt.ItemDataRole.ToolTipRole)
             control.setCurrentIndex(0 if initial and self.profiles else index if -1 <= index < len(self.profiles) else -1)
             control.blockSignals(False)
         self.refresh_engine_names()
 
     def refresh_engine_names(self):
         if hasattr(self,'tb_status'):self.refresh_setup_status()
-        if self.tournament.state:return
-        for side,control in enumerate(self.engines):
-            index=control.currentIndex()
-            name=self.profiles[index].name if 0<=index<len(self.profiles) else 'Choose a UCI engine'
-            self.scoreboard.names[side].setText(name);self.scoreboard.names[side].setToolTip(name)
+        for side, control in enumerate(self.engines):
+            index = control.currentIndex()
+            profile = self.profiles[index] if 0 <= index < len(self.profiles) else None
+            control.setToolTip(profile.path if profile else 'Choose a saved profile or load an executable.')
+            if not self.tournament.state:
+                name = profile.name if profile else 'Choose a UCI engine'
+                self.scoreboard.names[side].setText(name)
+                self.scoreboard.names[side].setToolTip(name)
 
     def add_engine_profile(self, parent):
         path, _ = QFileDialog.getOpenFileName(parent, 'Choose chess engine executable',
@@ -678,15 +695,17 @@ class Window(QMainWindow):
         self.populate_profiles()
         return profile
 
-    def load_engine(self, side):
-        profile = self.add_engine_profile(self)
+    def load_engine(self, side, *, from_setup=False):
+        parent = self.setup_dialog if from_setup else self
+        profile = self.add_engine_profile(parent)
         if profile is None:
             return
         self.engines[side].setCurrentIndex(len(self.profiles) - 1)
         if len(self.profiles) == 1:
             self.engines[1 - side].setCurrentIndex(0)
         self.status.setText('Engine ready: ' + profile.name + '. Both sides can use the same engine with different search budgets.')
-        self.workspace.setCurrentIndex(0)
+        if not from_setup:
+            self.workspace.setCurrentIndex(0)
         self.save_settings()
 
     def unload_engine(self, side):
@@ -702,7 +721,7 @@ class Window(QMainWindow):
 
     def add_profile(self):
         if not self.profiles or self.engines[0].currentIndex()<0:
-            self.status.setText('Select a saved Engine A first, or click Open engine file above.');return
+            self.status.setText('Select a saved Engine A first, or use Load Engine A.');return
         source = self.profiles[self.engines[0].currentIndex()] if self.profiles else None
         dialog = ProfileDialog(self, source)
         if dialog.exec() == QDialog.DialogCode.Accepted:
@@ -749,7 +768,7 @@ class Window(QMainWindow):
         index=self.engines[side].currentIndex()
         if index<0:self.error('Load an engine first.');return
         original=self.profiles[index]
-        dialog=ProfileDialog(self,existing=original)
+        dialog=ProfileDialog(self.setup_dialog, existing=original)
         for group in dialog.findChildren(QGroupBox):
             if group.title().startswith('Engine options'):group.setChecked(True)
         QTimer.singleShot(0,dialog.validate)
@@ -769,6 +788,15 @@ class Window(QMainWindow):
     def open_setup(self):
         self.refresh_setup_status()
         self.setup_dialog.show(); self.setup_dialog.raise_(); self.setup_dialog.activateWindow()
+
+    def open_round_robin_setup(self):
+        if self.tournament.active or self.experiment.active:
+            QMessageBox.information(self.setup_dialog, 'Round-robin tournament',
+                                    'Pause the current match before setting up a tournament.')
+            return
+        self.setup_dialog.hide()
+        self.workspace.setCurrentIndex(4)
+        self.scaling.round_robin_button.click()
 
     def reset_view(self):
         self.setup_dialog.hide();self.clear_live_preview()
@@ -1127,7 +1155,7 @@ class Window(QMainWindow):
 
     def selected_profiles(self):
         if not self.profiles or any(c.currentIndex()<0 for c in self.engines):
-            raise ValueError('Choose an engine for both A and B. Use Open engine file above or select a saved engine.')
+            raise ValueError('Choose an engine for both A and B. Use the Load Engine buttons or select saved profiles.')
         return [self.profiles[c.currentIndex()] for c in self.engines]
 
     def update_pair_description(self):

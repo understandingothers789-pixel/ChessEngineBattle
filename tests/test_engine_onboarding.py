@@ -104,3 +104,38 @@ def test_selecting_different_executable_keeps_original_profile(qtbot, db, profil
     assert w.engines[0].currentIndex() == 2 and w.engines[1].currentIndex() == 1
     assert db.get('workspace')['engines'] == [2, 1]
     w.close()
+
+
+@pytest.mark.parametrize('side', [0, 1])
+def test_match_setup_loads_new_executable_into_chosen_slot(qtbot, db, profile, monkeypatch, side):
+    from PySide6.QtWidgets import QPushButton
+    from nocturne_battle import app
+
+    window = Window(db)
+    qtbot.addWidget(window)
+    window.profiles = [profile]
+    window.populate_profiles()
+    window.open_setup()
+    new_profile = replace(profile, name='New Stockfish', id='new-stockfish')
+    executable_pickers = []
+
+    def choose(parent, *args, **kwargs):
+        executable_pickers.append(parent)
+        return new_profile.path, ''
+
+    def save(dialog):
+        assert dialog.parent() is window.setup_dialog
+        assert dialog.path.text() == new_profile.path
+        dialog.profile = new_profile
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(app.QFileDialog, 'getOpenFileName', choose)
+    monkeypatch.setattr(app.ProfileDialog, 'exec', save)
+    load, = [control for control in window.setup_dialog.findChildren(QPushButton)
+             if control.text() == f'Load Engine {"AB"[side]}…']
+    qtbot.mouseClick(load, app.Qt.MouseButton.LeftButton)
+    assert executable_pickers == [window.setup_dialog]
+    assert window.setup_dialog.isVisible()
+    assert window.selected_profiles()[side] == new_profile
+    assert window.selected_profiles()[1 - side] == profile
+    assert db.get('workspace')['engines'][side] == 1
