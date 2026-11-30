@@ -274,3 +274,23 @@ def test_mixed_queue_keeps_shared_openings_and_runs_each_setup(qtbot, db, profil
     finally:
         runner.pause()
         w.close()
+
+
+def test_five_engine_round_robin_has_ten_paired_matches_and_standings(profile):
+    from dataclasses import replace
+    from nocturne_battle.experiments import build_round_robin, round_robin_standings
+    from nocturne_battle.runtime import new_match_state
+    versions = [replace(profile, name=f'SF {i}', id=str(i)) for i in range(15, 20)]
+    games = schedule(openings(None), 2)
+    template = new_match_state(versions[:2], [Limit('nodes', 1000000)] * 2, games)
+    result = build_round_robin(versions, template)
+    assert len(result['conditions']) == 10
+    assert all(match['games'] == games and match['games'] is not games for match in result['conditions'])
+    assert all(match['multipv_by_side'] == [1, 1] for match in result['conditions'])
+    assert all(all(limit['value'] == 1000000 for limit in match['limits']) for match in result['conditions'])
+    first = result['conditions'][0]
+    first['games'][0]['result'] = '1-0'
+    first['games'][1]['result'] = '0-1'
+    table = round_robin_standings(result)
+    assert table[0]['name'] == 'SF 15' and table[0]['points'] == 2
+    assert next(row for row in table if row['name'] == 'SF 16')['losses'] == 2

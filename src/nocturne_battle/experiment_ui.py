@@ -2,9 +2,10 @@
 import json
 import math
 
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor,QPainter,QPen
-from PySide6.QtWidgets import QWidget,QVBoxLayout,QHBoxLayout,QLabel,QLineEdit,QPushButton,QTableWidget,QTableWidgetItem,QFileDialog,QAbstractItemView,QMessageBox,QHeaderView
-from .experiments import build_experiment
+from PySide6.QtWidgets import QWidget,QVBoxLayout,QHBoxLayout,QLabel,QLineEdit,QPushButton,QTableWidget,QTableWidgetItem,QFileDialog,QAbstractItemView,QMessageBox,QHeaderView,QDialog,QListWidget,QListWidgetItem
+from .experiments import build_experiment, build_round_robin, round_robin_standings
 from .model import parse_budget,openings
 from .statistics import analyze
 from .runtime import playing_multipv
@@ -45,6 +46,9 @@ class ScalingPanel(QWidget):
         label.setWordWrap(True)
         label.setObjectName('muted')
         layout.addWidget(label)
+        self.round_robin_button = QPushButton('Build 1M-node round robin…')
+        self.round_robin_button.clicked.connect(self.build_round_robin)
+        layout.addWidget(self.round_robin_button)
         queue_actions = QHBoxLayout()
         self.queue_button = QPushButton('Queue current setup')
         self.queue_button.clicked.connect(self.queue_setup)
@@ -95,6 +99,38 @@ class ScalingPanel(QWidget):
         runner.changed.connect(self.refresh)
         window.tournament.changed.connect(self.update_actions)
         self.refresh()
+    def build_round_robin(self):
+        dialog = QDialog(self)
+        dialog.setWindowTitle('Choose round-robin engines')
+        layout = QVBoxLayout(dialog)
+        note = QLabel('Select the saved engine profiles to play each other. Every matchup uses 1,000,000 nodes, MultiPV 1, and the openings and rules from Match Setup.')
+        note.setWordWrap(True)
+        layout.addWidget(note)
+        engines = QListWidget()
+        engines.setSelectionMode(QAbstractItemView.SelectionMode.MultiSelection)
+        for profile in self.window.profiles:
+            item = QListWidgetItem(profile.name + ' · ' + profile.path)
+            item.setData(Qt.ItemDataRole.UserRole, profile.id)
+            item.setToolTip(profile.path)
+            engines.addItem(item)
+        layout.addWidget(engines)
+        build = QPushButton('Build round robin')
+        build.clicked.connect(dialog.accept)
+        layout.addWidget(build)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        try:
+            ids = {item.data(Qt.ItemDataRole.UserRole) for item in engines.selectedItems()}
+            selected = [profile for profile in self.window.profiles if profile.id in ids]
+            if len(selected) < 2:
+                raise ValueError('Select at least two saved engine profiles.')
+            template = self.window.prepared_match()
+            state = build_round_robin(selected, template)
+            if self.confirm_new_queue():
+                self.runner.create(state)
+        except (ValueError, OSError, ArithmeticError) as exc:
+            self.window.error(str(exc))
+
     def confirm_new_queue(self):
         if not self.runner.state or not self.runner.state['conditions']:
             return True
@@ -149,6 +185,7 @@ class ScalingPanel(QWidget):
         self.queue_button.setEnabled(not running)
         self.remove_button.setEnabled(editable and 0 <= self.table.currentRow() < len(state['conditions']))
         self.build_button.setEnabled(not running)
+        self.round_robin_button.setEnabled(not running)
         self.run_button.setEnabled(available and not running)
         self.pause_button.setEnabled(self.runner.active or
                                      (self.window.tournament.active and self.runner.owns_current_condition()))
@@ -157,13 +194,18 @@ class ScalingPanel(QWidget):
     def refresh(self):
         state = self.runner.state
         conditions = state['conditions'] if state else []
-        mixed = bool(state and state.get('kind') == 'mixed')
+        mixed = bool(state and state.get('kind') in ('mixed', 'round_robin'))
         self.graph.setVisible(not mixed and bool(conditions))
         self.graph.points = []
         if conditions:
             complete = sum(c['index'] >= len(c['games']) for c in conditions)
-            self.summary.setText(f"{state['label']} · {complete}/{len(conditions)} conditions complete. "
+            self.summary.setText(f"{state['label']} · {complete}/{len(conditions)} matchups complete. "
                                  "Estimates use completed opening pairs.")
+            if state.get('kind') == 'round_robin':
+                standings = round_robin_standings(state)
+                self.summary.setText(self.summary.text() + '\n' + '  ·  '.join(
+                    f"{row['name']}: {row['points']:g}/{row['games']} ({row['wins']}W {row['draws']}D {row['losses']}L)"
+                    for row in standings))
         else:
             self.summary.setText('Queue a match setup or build a node-scaling experiment.')
         self.table.setRowCount(len(conditions))

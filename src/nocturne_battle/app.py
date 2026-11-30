@@ -58,7 +58,7 @@ class Window(QMainWindow):
         self.saved_opening_inputs = None
         self._closed = False
         db.recover()
-        self.setWindowTitle('Chess Engine Battle 0.5.30 · Engine Match & Analysis Studio')
+        self.setWindowTitle('Chess Engine Battle 0.5.31 · Engine Match & Analysis Studio')
         self.resize(1800, 1000)
         self.profiles = [Profile(**p) for p in db.get('profiles', [])]
         self.tournament = Tournament(db, self)
@@ -88,7 +88,7 @@ class Window(QMainWindow):
         brand.addWidget(emblem)
         brand.addWidget(title)
         brand.addStretch()
-        brand.addWidget(QLabel('0.5.30'))
+        brand.addWidget(QLabel('0.5.31'))
         outer.addLayout(brand)
         outer.setContentsMargins(18,14,18,12);outer.setSpacing(12)
         quick = QHBoxLayout();brand.addLayout(quick)
@@ -1032,7 +1032,9 @@ class Window(QMainWindow):
         layout.addWidget(matches, 1)
 
         def filter_matches():
-            terms = search.text().casefold().replace(',', '').split()
+            import re
+            query = search.text().casefold().replace(',', '')
+            terms = re.findall(r'(?:depth|multipv)\s+\d+|\S+', query)
             first = None
             visible = 0
             for i in range(matches.count()):

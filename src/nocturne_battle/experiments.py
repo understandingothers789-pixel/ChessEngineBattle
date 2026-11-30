@@ -1,5 +1,6 @@
 """Persistent sequential node-scaling conditions with identical paired schedules."""
 from copy import deepcopy
+from itertools import combinations
 from dataclasses import asdict
 from uuid import uuid4
 from PySide6.QtCore import QObject, QTimer, Signal
@@ -21,6 +22,46 @@ def build_experiment(profile, base, ratios, fens, pairs, seed=0, multipv=1, chec
             games=deepcopy(template),index=0,multipv=multipv,checkpoint=checkpoint,maximum=None,seed=seed))
     return dict(id=eid,conditions=conditions,index=0,seed=seed,base=base,
                 statistics_method='opening-cluster percentile bootstrap; exploratory, not sequential testing',label='Exploratory node-budget scaling; not a wall-clock benchmark')
+
+
+def build_round_robin(profiles, template, nodes=1_000_000):
+    if len(profiles) < 2 or len({p.id for p in profiles}) != len(profiles):
+        raise ValueError('Select at least two distinct engine profiles.')
+    Limit('nodes', nodes).validate()
+    from .review_tools import replay_openings
+    from .sequential import start_test
+    experiment_id = str(uuid4())
+    conditions = []
+    for first, second in combinations(profiles, 2):
+        match = deepcopy(template)
+        match.update(id=str(uuid4()), experiment=experiment_id,
+                     profiles=[asdict(first), asdict(second)],
+                     limits=[asdict(Limit('nodes', nodes))] * 2,
+                     games=replay_openings(template['games']), index=0,
+                     multipv=1, multipv_by_side=[1, 1],
+                     name=f'{first.name} vs {second.name}')
+        if test := template.get('sprt'):
+            match['sprt'] = start_test(**{key: test[key] for key in ('h0', 'h1', 'alpha', 'beta')})
+        conditions.append(match)
+    return dict(id=experiment_id, kind='round_robin', label='Round robin · 1,000,000 nodes per move',
+                index=0, conditions=conditions, participants=[asdict(p) for p in profiles])
+
+
+def round_robin_standings(state):
+    rows = {p['id']: dict(name=p['name'], games=0, wins=0, draws=0, losses=0, points=0)
+            for p in state['participants']}
+    for match in state['conditions']:
+        for game in match['games']:
+            if game['result'] == '*':
+                continue
+            a = rows[match['profiles'][0]['id']]
+            b = rows[match['profiles'][1]['id']]
+            a_score = .5 if game['result'] == '1/2-1/2' else float((game['result'] == '1-0') == game['a_white'])
+            for entry, score in ((a, a_score), (b, 1-a_score)):
+                entry['games'] += 1
+                entry['points'] += score
+                entry['wins' if score == 1 else 'draws' if score == .5 else 'losses'] += 1
+    return sorted(rows.values(), key=lambda row: (-row['points'], -row['wins'], row['name'].casefold()))
 
 
 class ExperimentRunner(QObject):

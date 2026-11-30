@@ -1,3 +1,7 @@
+# 0.5.31
+
+- Build a round robin from saved engine profiles, with one million nodes per move and MultiPV 1. Every pairing uses the same color-reversed openings. The experiment shows standings and per-match Elo estimates.
+
 # 0.5.30
 
 - Set starting time odds for either engine in Match Setup. Choose 1.5×, 2×, 3×, or 4× the other engine’s starting time while keeping each side’s increment.
