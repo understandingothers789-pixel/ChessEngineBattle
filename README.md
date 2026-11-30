@@ -5,6 +5,8 @@ Nocturne Chess implementation. No chess engines or NNUE networks are bundled.
 
 ## Build downloads
 
+- [Download Chess Engine Battle 0.5.34 for Windows](https://github.com/understandingothers789-pixel/ChessEngineBattle/releases/download/v0.5.34/ChessEngineBattle-0.5.34-Windows.zip) — restores 0.5.29 packaging while retaining later time-odds and round-robin features. Windows tests and extracted ZIP startup passed. Unsigned; Smart App Control acceptance is unverified. [SHA-256 checksum](https://github.com/understandingothers789-pixel/ChessEngineBattle/releases/download/v0.5.34/ChessEngineBattle-0.5.34-Windows.zip.sha256).
+
 - [Download Chess Engine Battle 0.5.33 for Windows](https://github.com/understandingothers789-pixel/ChessEngineBattle/releases/download/v0.5.33/ChessEngineBattle-0.5.33-Windows.zip) — rebuilt with the renamed ChessEngineBattleRoundRobin.exe. Windows tests and startup from the extracted ZIP passed. Unsigned; Smart App Control acceptance on your PC is unverified. [SHA-256 checksum](https://github.com/understandingothers789-pixel/ChessEngineBattle/releases/download/v0.5.33/ChessEngineBattle-0.5.33-Windows.zip.sha256).
 
 - [Download Chess Engine Battle 0.5.32 for Windows](https://github.com/understandingothers789-pixel/ChessEngineBattle/releases/download/v0.5.32/ChessEngineBattle-0.5.32-Windows.zip) — fresh rebuild of the 1M-node round-robin update. Windows tests and startup from the extracted ZIP passed. Smart App Control acceptance on your PC is unverified. Unsigned. [SHA-256 checksum](https://github.com/understandingothers789-pixel/ChessEngineBattle/releases/download/v0.5.32/ChessEngineBattle-0.5.32-Windows.zip.sha256).
