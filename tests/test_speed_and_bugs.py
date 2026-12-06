@@ -58,3 +58,32 @@ def test_experiment_cannot_replace_unrelated_new_match(db,profile):
     runner.next()
     assert t.state['id']==unrelated
     t.search.close()
+
+
+def test_queue_recovers_a_move_saved_between_queue_checkpoints(db, profile):
+    tournament = Tournament(db)
+    runner = ExperimentRunner(db, tournament)
+    experiment = build_experiment(profile, 1000, [2, 4], openings(None), 2)
+    runner.create(experiment)
+    runner.state['started'] = True
+    runner.save()
+    tournament.load_new(experiment['conditions'][0])
+    tournament.active = True
+    tournament.changed.emit()
+
+    refreshes = []
+    runner.changed.connect(lambda: refreshes.append(True))
+    match_id = tournament.state['id']
+    tournament.state['games'][0]['moves'].append('e2e4')
+    tournament.save()
+    assert runner.state['conditions'][0]['games'][0]['moves'] == ['e2e4']
+    assert not refreshes
+    assert not db.get('scaling_experiment')['conditions'][0]['games'][0]['moves']
+
+    restored = Tournament(db)
+    recovered = ExperimentRunner(db, restored)
+    assert recovered.state['conditions'][0]['id'] == match_id
+    assert recovered.state['conditions'][0]['games'][0]['moves'] == ['e2e4']
+    assert restored.game.cursor == 1
+    restored.search.close()
+    tournament.search.close()

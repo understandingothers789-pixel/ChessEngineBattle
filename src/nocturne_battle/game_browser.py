@@ -23,7 +23,9 @@ class GameModel(QAbstractTableModel):
     def update_state(self,state,active,dirty_rows=None):
         reset = self.tournament != state['id'] or len(self.rows) != len(state['games'])
         if reset:
-            self.beginResetModel(); self.rows = [['']*8 for _ in range(len(state['games']))]; self.tournament = state['id']; self.endResetModel()
+            self.beginResetModel()
+            self.rows = [None] * len(state['games'])
+            self.tournament = state['id']
         indices = range(len(state['games'])) if reset or dirty_rows is None else sorted(set(dirty_rows))
         for row in indices:
             if not 0 <= row < len(state['games']):continue
@@ -33,7 +35,10 @@ class GameModel(QAbstractTableModel):
                       (g.get('termination') or 'Completed · reason unavailable') if g['result'] != '*' else 'Running' if active and row == state['index'] else 'Paused / pending']
             if values != self.rows[row]:
                 self.rows[row] = values
-                self.dataChanged.emit(self.index(row,0),self.index(row,7))
+                if not reset:
+                    self.dataChanged.emit(self.index(row,0),self.index(row,7))
+        if reset:
+            self.endResetModel()
 
 
 class GameBrowser(QTableView):

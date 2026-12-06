@@ -58,7 +58,7 @@ class Window(QMainWindow):
         self.saved_opening_inputs = None
         self._closed = False
         db.recover()
-        self.setWindowTitle('Chess Engine Battle 0.5.36 · Engine Match & Analysis Studio')
+        self.setWindowTitle('Chess Engine Battle 0.5.37 · Engine Match & Analysis Studio')
         self.resize(1800, 1000)
         self.profiles = [Profile(**p) for p in db.get('profiles', [])]
         self.tournament = Tournament(db, self)
@@ -88,7 +88,7 @@ class Window(QMainWindow):
         brand.addWidget(emblem)
         brand.addWidget(title)
         brand.addStretch()
-        brand.addWidget(QLabel('0.5.36'))
+        brand.addWidget(QLabel('0.5.37'))
         outer.addLayout(brand)
         outer.setContentsMargins(18,14,18,12);outer.setSpacing(12)
         quick = QHBoxLayout();brand.addLayout(quick)
@@ -1412,6 +1412,9 @@ class Window(QMainWindow):
             self.tournament.resume()
 
     def adjudicate_game(self):
+        if self.tournament.state and self.tournament.state.get('review_only'):
+            self.error('Imported match copies open for review only.')
+            return
         if not self.tournament.game or self.tournament.game.outcome:
             self.error('There is no unfinished current game to adjudicate.'); return
         was_active = self.tournament.active
@@ -1485,7 +1488,8 @@ class Window(QMainWindow):
         else:
             self.pause_button.setToolTip('Pause engine searches and freeze both clocks. Resume continues the current local match.')
         self.clock_label.hide()
-        self.adjudicate_button.setEnabled(bool(self.tournament.game and not self.tournament.game.outcome))
+        self.adjudicate_button.setEnabled(bool(state and not state.get('review_only')
+                                               and self.tournament.game and not self.tournament.game.outcome))
         if not state:
             self.games_table.hide();self.game_filter.hide()
             self.show_game()

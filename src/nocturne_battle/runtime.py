@@ -419,6 +419,8 @@ class Tournament(QObject):
             self.error(str(exc))
 
     def adjudicate(self, result=None, reason=None, draw_cp=50, win_cp=200):
+        if self.state and self.state.get('review_only'):
+            raise ValueError('Imported match copies open for review only.')
         if not self.state or not self.game or self.game.outcome:
             raise ValueError('There is no unfinished current game to adjudicate.')
         item = self.state['games'][self.state['index']]

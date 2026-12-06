@@ -1,3 +1,10 @@
+# 0.5.37
+
+- Reduce disk writes and refreshes while a tournament is running. Restore the newest saved match progress after reopening.
+- Export a match or tournament without loading unrelated analysis from the library.
+- Load large game lists with one table reset and calculate the same Elo intervals with less work.
+- Keep unfinished games in imported review copies from being adjudicated.
+
 # 0.5.36
 
 - Put both engine pickers at the top of Match Setup, with clearly labeled buttons to load a new executable for either side. Open the round-robin tournament builder directly from Match Setup.

@@ -32,8 +32,10 @@ def build_round_robin(profiles, template, nodes=1_000_000):
     from .sequential import start_test
     experiment_id = str(uuid4())
     conditions = []
+    defaults = {key: value for key, value in template.items()
+                if key not in ('games', 'profiles', 'limits')}
     for first, second in combinations(profiles, 2):
-        match = deepcopy(template)
+        match = deepcopy(defaults)
         match.update(id=str(uuid4()), experiment=experiment_id,
                      profiles=[asdict(first), asdict(second)],
                      limits=[asdict(Limit('nodes', nodes))] * 2,
@@ -72,6 +74,11 @@ class ExperimentRunner(QObject):
         self.db, self.tournament = db,tournament
         self.state = db.get('scaling_experiment')
         self.active = False
+        self._visible_progress = None
+        if self.state and self.state.get('started') and self.owns_current_condition():
+            # The current match is committed before the queue's notification.
+            # Recover moves and clocks saved since the last queue checkpoint.
+            self.state['conditions'][self.state['index']] = tournament.state
         tournament.changed.connect(self.observe)
         tournament.failed.connect(lambda _: self.pause())
 
@@ -82,9 +89,11 @@ class ExperimentRunner(QObject):
         self.changed.emit()
 
     def create(self, experiment):
-        if self.tournament.active: raise ValueError('Pause the current match first')
+        if self.active or self.tournament.active:
+            raise ValueError('Pause the current match first')
         self.active = False
         self.state = experiment
+        self._visible_progress = None
         for condition in experiment['conditions']:
             self.db.put('tournament:'+condition['id'],condition)
         self.save()
@@ -121,6 +130,7 @@ class ExperimentRunner(QObject):
             raise ValueError('Another tournament is running')
         self.active = True
         self.state['started'] = True
+        self.save()
         self.next()
 
     def next(self):
@@ -133,10 +143,15 @@ class ExperimentRunner(QObject):
             # The tournament archive can be newer if the app closed between
             # committing a move and saving the queue's progress.
             archived = self.db.get('tournament:' + condition['id'])
-            if archived and (archived['index'] > condition['index'] or
-                             (archived['index'] == condition['index'] and archived['index'] < len(archived['games']) and
-                              len(archived['games'][archived['index']]['moves']) > len(condition['games'][condition['index']]['moves']))):
-                condition = conditions[index] = archived
+            if archived:
+                if archived['index'] > condition['index']:
+                    condition = conditions[index] = archived
+                elif archived['index'] == condition['index'] < len(archived['games']):
+                    current = condition['games'][condition['index']]
+                    saved = archived['games'][archived['index']]
+                    if (len(saved['moves']) > len(current['moves']) or
+                            (saved['result'] != '*' and current['result'] == '*')):
+                        condition = conditions[index] = archived
             if condition['index'] < len(condition['games']):
                 self.tournament.load_new(deepcopy(condition))
                 self.tournament.resume()
@@ -152,12 +167,24 @@ class ExperimentRunner(QObject):
         for index, condition in enumerate(self.state['conditions']):
             if condition['id'] != match['id']:
                 continue
-            self.state['conditions'][index] = deepcopy(match)
+            # Tournament.save has already stored the match. Keep its live
+            # state for exports and save the queue at progress boundaries.
+            self.state['conditions'][index] = match
+            game_index = match['index']
+            result = match['games'][game_index]['result'] if game_index < len(match['games']) else None
+            progress = (match['id'], game_index, result, self.tournament.active)
             if (self.active and index == self.state['index'] and not self.tournament.active
                     and match['index'] >= len(match['games'])):
                 self.state['index'] += 1
                 QTimer.singleShot(0, self.next)
-            self.save()
+                self._visible_progress = progress
+                self.save()
+            elif progress != self._visible_progress:
+                self._visible_progress = progress
+                if self.tournament.active:
+                    self.changed.emit()
+                else:
+                    self.save()
             return
         if self.active:
             self.active = False

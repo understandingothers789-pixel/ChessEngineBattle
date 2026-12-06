@@ -337,7 +337,13 @@ class ScalingPanel(QWidget):
         path,_=QFileDialog.getSaveFileName(self,'Export experiment',filter='JSON (*.json)')
         if path:
             ids={c['id'] for c in self.runner.state['conditions']}
-            data=self.window.db.export()
+            db = self.window.db
+            data = db.match_analysis(ids)
+            data['settings'] = {}
+            for match_id in ids:
+                key = 'tournament:' + match_id
+                if (state := db.get(key)) is not None:
+                    data['settings'][key] = state
             data['experiment']=self.runner.state
             data['condition_statistics']=[dict(tournament=c['id'],**analyze(c)) for c in self.runner.state['conditions']]
             for result in data['condition_statistics']:
@@ -345,10 +351,6 @@ class ScalingPanel(QWidget):
                     value=result.get(key)
                     if isinstance(value,float) and not math.isfinite(value):result[key]='unbounded positive' if value>0 else 'unbounded negative'
                     if isinstance(value,tuple):result[key]=[v if math.isfinite(v) else ('unbounded positive' if v>0 else 'unbounded negative') for v in value]
-            data['searches']=[r for r in data['searches'] if r.get('tournament') in ids]
-            sids={r['id'] for r in data['searches']}
-            data['snapshots']=[r for r in data['snapshots'] if r['id'] in sids]
-            data['settings']={k:v for k,v in data['settings'].items() if k in {'tournament:'+i for i in ids}}
             try:
                 from pathlib import Path
                 Path(path).write_text(json.dumps(data,indent=2),encoding='utf-8')

@@ -8,14 +8,11 @@ from .model import Profile, Limit
 
 
 def write_match(db, state, path):
-    data = db.export()
-    game_ids = {g.get('id') for g in state['games']} - {None}
-    searches = [r for r in data['searches'] if r.get('tournament') == state['id'] or r.get('game') in game_ids]
-    ids = {r['id'] for r in searches}
-    payload = dict(format='chess-engine-battle-match', version=1, tournament=state,
-                   searches=searches, snapshots=[r for r in data['snapshots'] if r['id'] in ids])
     path = Path(path)
     if path.resolve() == db.path.resolve():raise ValueError('Choose a separate match file, not the active library database.')
+    game_ids = {g['id'] for g in state['games'] if g.get('id') is not None}
+    payload = dict(format='chess-engine-battle-match', version=1, tournament=state,
+                   **db.match_analysis([state['id']], game_ids))
     temporary = path.with_name(path.name+'.'+uuid4().hex+'.tmp')
     try:
         temporary.write_text(json.dumps(payload),encoding='utf-8')

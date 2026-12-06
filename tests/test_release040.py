@@ -26,7 +26,20 @@ def test_portable_match_roundtrip_retains_moves_depths_and_previews(qtbot,db,pro
     w.tournament.search.completed.connect(lambda _:w.tournament.pause() if w.tournament.game.cursor>=2 else None)
     w.resume();qtbot.waitUntil(lambda:w.tournament.game.cursor==2,timeout=15000)
     original_id=w.tournament.state['id'];path=tmp_path/'Tournament.cebattle'
+    from nocturne.core.game import Game
+    analysis_profile = replace(p, options={**p.options, 'Hash': 32})
+    other = db.begin(Game(), analysis_profile, Limit(), 1, 'post-game', 'unrelated-tournament')
+    db.capture(other, {'requested': 1, 'actual': 1, 'lines': {}, 'complete': False})
+    reviewed_game = Game()
+    reviewed_game.id = w.tournament.state['games'][0]['id']
+    attached = db.begin(reviewed_game, analysis_profile, Limit(), 1, 'post-game')
+    db.capture(attached, {'requested': 1, 'actual': 1, 'lines': {}, 'complete': False})
     write_match(db,w.tournament.state,path)
+    exported = json.loads(path.read_text())
+    for key in ('searches', 'snapshots'):
+        ids = {row['id'] for row in exported[key]}
+        assert attached['id'] in ids
+        assert other['id'] not in ids
     # The automatic library also keeps earlier tournaments when a new one starts.
     w.tournament.create([p]*2,[Limit('nodes',1000)]*2,schedule(openings(None),1),3)
     newer_id=w.tournament.state['id']
@@ -49,6 +62,9 @@ def test_portable_match_roundtrip_retains_moves_depths_and_previews(qtbot,db,pro
     restored.inspect_move(2)
     assert all(len(panel.lines)==3 for panel in restored.live_panels)
     assert not restored.pause_button.isEnabled() and restored.tournament.state['review_only']
+    assert not restored.adjudicate_button.isEnabled()
+    with pytest.raises(ValueError, match='review only'):
+        restored.tournament.adjudicate('1/2-1/2')
     assert restored.saved_selectors[1].count()>=5
     restored.saved_selectors[1].setCurrentIndex(1)
     assert all(line['depth']==4 for line in restored.live_panels[1].lines.values())

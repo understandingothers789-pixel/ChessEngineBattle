@@ -228,6 +228,23 @@ class Database:
         return [json.loads(p) for (p,) in self.db.execute(
             "SELECT payload FROM settings WHERE key LIKE 'tournament:%' ORDER BY rowid DESC")]
 
+    def match_analysis(self, tournament_ids, game_ids=()):
+        """Read only the searches and snapshots belonging to the exported games."""
+        rows = self.db.execute("""
+            SELECT payload, status FROM searches
+            WHERE json_extract(payload, '$.tournament') IN (SELECT value FROM json_each(?))
+               OR json_extract(payload, '$.game') IN (SELECT value FROM json_each(?))
+            ORDER BY rowid
+        """, (json.dumps(list(tournament_ids)), json.dumps(list(game_ids))))
+        searches = [json.loads(payload) | {'status': status} for payload, status in rows]
+        search_ids = json.dumps([run['id'] for run in searches])
+        snapshots = [json.loads(payload) for (payload,) in self.db.execute("""
+            SELECT snapshots.payload FROM json_each(?) AS selected
+            CROSS JOIN snapshots ON snapshots.search = selected.value
+            ORDER BY snapshots.rowid
+        """, (search_ids,))]
+        return dict(searches=searches, snapshots=snapshots)
+
     def export(self):
         return dict(settings={k: json.loads(v) for k, v in self.db.execute('SELECT * FROM settings')},
                     searches=[json.loads(p) | {'status': s} for s, p in self.db.execute('SELECT status,payload FROM searches')],

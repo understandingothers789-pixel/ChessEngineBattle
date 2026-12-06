@@ -14,10 +14,18 @@ def cluster_interval(clusters):
     if len(clusters) < 10 or len({v for c in clusters for v in c}) <= 1:
         return None
     rng = random.Random(730)
+    # Pair scores are exact quarter points. Summing sampled cluster totals
+    # preserves the draw sequence and weights without expanding the samples.
+    totals = [(sum(cluster), len(cluster)) for cluster in clusters]
+    count = len(totals)
     draws = []
     for _ in range(2000):
-        sample = [value for _ in clusters for value in clusters[rng.randrange(len(clusters))]]
-        draws.append(sum(sample)/len(sample))
+        score = size = 0
+        for _ in totals:
+            total, members = totals[rng.randrange(count)]
+            score += total
+            size += members
+        draws.append(score / size)
     draws.sort()
     if draws[49] == draws[1949]: return None
     return draws[49], draws[1949]
