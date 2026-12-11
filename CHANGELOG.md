@@ -1,3 +1,9 @@
+# 0.5.38
+
+- Skip redundant board redraws and analysis queries during live status updates. Reuse evaluation history and load checkpoints for the selected search only.
+- Record late engine replies as time forfeits while retaining their analysis.
+- Refresh the SPRT display when a pair is counted and allow older imported moves to be reviewed without installed engine profiles.
+
 # 0.5.37
 
 - Reduce disk writes and refreshes while a tournament is running. Restore the newest saved match progress after reopening.

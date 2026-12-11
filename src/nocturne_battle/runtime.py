@@ -203,13 +203,13 @@ class Search(QObject):
             else:
                 self.failed.emit(data['message'])
 
-    def cancel(self):
+    def cancel(self, *, status='interrupted', message='Search paused before a move was played'):
         self.watchdog.stop()
         self.render_timer.stop(); self.render_pending.clear()
         if self.context:
-            self.db.finish(self.context['id'], 'interrupted',dict(
+            self.db.finish(self.context['id'], status, dict(
                 lines=dict(self.collector.lines),depth_history=list(self.depth_history.values()),best_changes=self.best_changes,
-                message='Search paused before a move was played'))
+                message=message))
             self.context = None
         self.engine.stop()
 
@@ -317,11 +317,13 @@ class Tournament(QObject):
         self.save()
         self.clock_changed.emit()
 
-    def forfeit(self,color):
+    def forfeit(self, color, *, completed_search=None):
         self.clock_timer.stop()
-        sid=self.search.context['id'] if self.search.context else None
-        self.search.cancel()
-        if sid:self.db.finish(sid,'time-forfeit',{'message':'Clock expired'})
+        self.search.cancel(status='time-forfeit', message='Clock expired')
+        if completed_search:
+            # A late bestmove can arrive before the next timer tick. Keep the
+            # recorded variations and mark the result with the same status.
+            self.db.finish(completed_search, 'time-forfeit')
         draw=self.game.board.native.has_insufficient_material(color != 1)
         result='1/2-1/2' if draw else ('0-1' if color == 1 else '1-0')
         self.game.declared=Outcome(result,'Time forfeit' if not draw else 'Time expired; opponent cannot mate')
@@ -388,7 +390,9 @@ class Tournament(QObject):
                 before=self.clock.payload()
                 flag,elapsed=self.clock.stop(now=data['received_ns'],add_increment=True,buffer_ns=int(self.state.get('clock_buffer_seconds',0)*1_000_000_000))
                 self.clock_timer.stop()
-                if flag is not None:self.forfeit(flag);return
+                if flag is not None:
+                    self.forfeit(flag, completed_search=context['id'])
+                    return
                 timing=dict(clock_before=before,clock_after=self.clock.payload(),elapsed_ns=elapsed)
             ply = self.game.cursor + 1
             turn = self.game.board.turn

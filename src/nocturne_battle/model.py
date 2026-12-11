@@ -224,6 +224,14 @@ class Database:
             'SELECT payload,status FROM searches WHERE position=? AND profile=? ORDER BY rowid DESC',
             (position_identity(game), profile.fingerprint()))]
 
+    def search_snapshots(self, sid):
+        rows = self.db.execute("""
+            SELECT snapshots.payload, searches.status FROM searches
+            JOIN snapshots ON snapshots.search = searches.id
+            WHERE searches.id = ? ORDER BY snapshots.rowid
+        """, (sid,))
+        return [json.loads(payload) | {'status': status} for payload, status in rows]
+
     def archives(self):
         return [json.loads(p) for (p,) in self.db.execute(
             "SELECT payload FROM settings WHERE key LIKE 'tournament:%' ORDER BY rowid DESC")]

@@ -238,3 +238,29 @@ def test_starting_time_odds_follow_engine_after_color_swap(qtbot, db, profile):
         assert commands[2] == '> go wtime 20000 btime 40000 winc 200 binc 200'
     finally:
         w.close()
+
+
+def test_bestmove_after_deadline_retains_analysis_and_is_recorded_as_forfeit(db, profile):
+    from nocturne_battle.model import position_identity
+
+    match = Tournament(db)
+    limit = Limit('clock', 1000)
+    match.create([profile] * 2, [limit] * 2, schedule(openings(None), 1))
+    match.state['clock_buffer_seconds'] = 0.2
+    context = db.begin(match.game, profile, limit, 1, 'live-playing', match.state['id'])
+    sid = context['id']
+    final = {'move': 'e2e4', 'lines': {'1': {'score_type': 'cp', 'score_value': 20}}}
+    db.finish(sid, 'completed', final)
+    match.search.last_completed = dict(context, status='completed')
+    assert context['position'] == position_identity(match.game)
+    match.clock.start(1, now=0)
+    match.active = True
+    match.result(dict(final, search_run_id=sid, received_ns=1_200_000_001))
+
+    assert match.state['games'][0]['result'] == '0-1'
+    assert not match.state['games'][0]['moves']
+    saved = db.search_run(sid)
+    assert saved['status'] == 'time-forfeit'
+    assert saved['final_result'] == final
+    match.active = False
+    match.search.close()

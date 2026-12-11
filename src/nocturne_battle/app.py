@@ -58,7 +58,7 @@ class Window(QMainWindow):
         self.saved_opening_inputs = None
         self._closed = False
         db.recover()
-        self.setWindowTitle('Chess Engine Battle 0.5.37 · Engine Match & Analysis Studio')
+        self.setWindowTitle('Chess Engine Battle 0.5.38 · Engine Match & Analysis Studio')
         self.resize(1800, 1000)
         self.profiles = [Profile(**p) for p in db.get('profiles', [])]
         self.tournament = Tournament(db, self)
@@ -88,7 +88,7 @@ class Window(QMainWindow):
         brand.addWidget(emblem)
         brand.addWidget(title)
         brand.addStretch()
-        brand.addWidget(QLabel('0.5.37'))
+        brand.addWidget(QLabel('0.5.38'))
         outer.addLayout(brand)
         outer.setContentsMargins(18,14,18,12);outer.setSpacing(12)
         quick = QHBoxLayout();brand.addLayout(quick)
@@ -931,7 +931,7 @@ class Window(QMainWindow):
         self._live_game_id = None
         for panel in self.live_panels:panel.clear()
         self.workspace.setCurrentIndex(1)
-        self.match_changed()
+        self.match_changed(refresh_view=True)
         self.restore_live_analysis()
         self.games_body.parentWidget().setChecked(True)
 
@@ -1441,7 +1441,7 @@ class Window(QMainWindow):
         finally:
             if was_active:self.tournament.resume()
 
-    def match_changed(self):
+    def match_changed(self, *, refresh_view=False):
         state = self.tournament.state
         self.jump_move_button.setEnabled(bool(state))
         self.export_stats_button.setEnabled(bool(state))
@@ -1460,20 +1460,18 @@ class Window(QMainWindow):
         self.pause_status.setVisible(is_paused)
         self.save_match_button.setEnabled(bool(state))
         if state:
-            complete = sum(g['result'] != '*' for g in state['games'])
+            from .statistics import dashboard
+            statistics_key = (state['id'], tuple(game['result'] for game in state['games']))
+            results_changed = getattr(self, '_statistics_key', None) != statistics_key
+            if results_changed:
+                self._dashboard = dashboard(state)
+            summary = self._dashboard
+            a_wins, b_wins, draws = summary['wins'], summary['losses'], summary['draws']
+            complete = a_wins + b_wins + draws
             mode = 'REVIEW ONLY' if state.get('review_only') else 'RUNNING' if self.tournament.active else ('COMPLETED' if complete == len(state['games']) else 'PAUSED')
-            a_wins=b_wins=draws=0
-            for game in state['games']:
-                if game['result']=='1/2-1/2':draws+=1
-                elif game['result']!='*':
-                    if (game['result']=='1-0') == game['a_white']:a_wins+=1
-                    else:b_wins+=1
             self.score_label.setText(f"A {a_wins+draws/2:g}  —  {b_wins+draws/2:g} B   ·   A wins {a_wins} / draws {draws} / B wins {b_wins}")
             self.score_label.setToolTip(f"Engine A: {state['profiles'][0]['name']}\nEngine B: {state['profiles'][1]['name']}\nWins earn one point; draws earn half a point each. Scores follow engine A/B when colors swap.")
             self.match_banner.setText(f"{mode}   •   {complete} of {len(state['games'])} games completed   •   Changes are saved automatically")
-        if state:
-            from .statistics import dashboard
-            summary=dashboard(state)
             self.scoreboard.update_match(state,summary);self.result_cards.update_match(summary);self.history_result_cards.update_match(summary)
             e=summary['elo']
             estimate='not enough games' if e is None else (f'{e:+.0f} Elo' if math.isfinite(e) else ('unbounded positive' if e>0 else 'unbounded negative'))
@@ -1526,16 +1524,20 @@ class Window(QMainWindow):
             self.game_selector.setItemData(row, status, Qt.ItemDataRole.ToolTipRole)
         self.game_selector.blockSignals(False)
         if self.follow_live:
-            self.load_game(index)
+            self.load_game(index, refresh=refresh_view)
             if not self.tournament.active and not any(p.lines for p in self.live_panels):self.restore_live_analysis()
         else:
             self.update_board_navigation()
         self.games_table.games.update_state(state,self.tournament.active,{state['index'],getattr(self,'_browser_index',state['index'])})
         self._browser_index=state['index']
-        from .statistics import summarize
-        statistics_key=(state['id'],tuple(g['result'] for g in state['games']))
-        if getattr(self,'_statistics_key',None)!=statistics_key:
-            self.stats.setPlainText(summarize(state));self._statistics_key=statistics_key
+        if results_changed:
+            from .statistics import summarize
+            self.stats.setPlainText(summarize(state))
+            self._statistics_key = statistics_key
+        test = state.get('sprt') or {}
+        sprt_key = (tuple(test.get('counts', [])), test.get('llr'), test.get('decision'), test.get('error'))
+        if results_changed or getattr(self, '_sprt_key', None) != sprt_key:
+            self._sprt_key = sprt_key
             from .statistics import confidence_report
             from .sequential import report
             self.confidence_stats.setPlainText(report(state)+'\n\n'+confidence_report(state))
@@ -1589,7 +1591,7 @@ class Window(QMainWindow):
                     line=r['lines']['1']
                     rows.append((f"Best change {r['change_number']} · {line.get('san',[line['pv'][0]])[0]} · depth {line.get('depth','?')} · {line.get('nodes',0):,} nodes",r))
                 rows += [(f"Depth {r['depth']} · saved variations", r) for r in final.get('depth_history', [])]
-                rows += [(f"Checkpoint {r['actual']:,} nodes", r) for r in self.db.records(game,Profile(**run['profile'])) if r['id'] == run['id']]
+                rows += [(f"Checkpoint {r['actual']:,} nodes", r) for r in self.db.search_snapshots(run['id'])]
                 self.saved_records[side] = [r for _,r in rows]
                 for label,_ in rows:selector.addItem(label)
                 color = 'White' if run['fen'].split()[1] == 'w' else 'Black'
@@ -1717,7 +1719,7 @@ class Window(QMainWindow):
         if self.follow_live:self.evalbar.set_score(info.get('score',0)*game.board.turn)
         self.status.setText(f"Playing · Engine {'AB'[side]} · {info.get('nodes', 0):,} reported nodes")
 
-    def load_game(self, index):
+    def load_game(self, index, *, refresh=True):
         state = self.tournament.state
         item = state['games'][index]
         moves=item['moves']
@@ -1725,6 +1727,9 @@ class Window(QMainWindow):
         prefix=[move.uci() for move in existing.moves]
         reusable=(item.get('id') == existing.id and existing.initial_fen == item['fen']
                   and existing.cursor == len(prefix) and prefix == moves[:len(prefix)])
+        if not refresh and reusable and len(prefix) == len(moves):
+            self.update_board_navigation()
+            return
         if not reusable:
             self.view_game = Game(item['fen'])
             self.view_game.id = item.get('id',self.view_game.id)
@@ -1763,9 +1768,8 @@ class Window(QMainWindow):
             from .model import position_identity
             if not run or run['position'] != position_identity(self.view_game) or run['game'] != self.view_game.id:
                 self.status.setText('Recorded search attribution is missing or incompatible.');return
-            profile = Profile(**run['profile'])
             self.syncing=True
-            self.panels[0].load(self.db.records(self.view_game,profile),self.view_game.board.turn,[run])
+            self.panels[0].load(self.db.search_snapshots(run['id']),self.view_game.board.turn,[run])
             if self.panels[0].final_record:
                 self.panels[0].checkpoint.setCurrentIndex(len(self.panels[0].records))
             self.panels[1].load([],self.view_game.board.turn,[])
@@ -1775,8 +1779,13 @@ class Window(QMainWindow):
             self.panels[1].title.setText('No second playing search for this move')
             self.status.setText('Exact played-move source: '+run['id'])
         else:
-            for side,panel in enumerate(self.panels):
-                runs = self.db.runs(self.view_game,self.selected_profiles()[side])
+            profiles = [Profile(**p) for p in state['profiles']] if state else [
+                self.profiles[index] if (index := choice.currentIndex()) >= 0 else None
+                for choice in self.engines]
+            for panel, profile in zip(self.panels, profiles):
+                if profile is None:
+                    continue
+                runs = self.db.runs(self.view_game, profile)
                 candidates = [r for r in runs if r['provenance']=='live-playing' and r['game']==self.view_game.id]
                 if len(candidates)==1:panel.run.setCurrentIndex(panel.run.findData(candidates[0]['id']))
             self.status.setText('Legacy move: source search not recorded. Compatible history is uncertain attribution.')
@@ -1787,7 +1796,7 @@ class Window(QMainWindow):
         self.workspace.setCurrentIndex(1)
         for selector in self.saved_selectors:selector.hide()
         self._live_game_id = None
-        self.match_changed()
+        self.match_changed(refresh_view=True)
         self.restore_live_analysis()
 
     def update_board_navigation(self):

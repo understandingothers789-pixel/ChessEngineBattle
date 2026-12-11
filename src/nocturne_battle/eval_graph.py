@@ -29,31 +29,41 @@ class MoveEvaluationGraph(QWidget):
         self.initial_move = 1
         self.initial_black = False
         self.last_ply = 0
+        self._source = (None, None)
+        self._evaluations = {}
         self._load_key = None
         self._scale = scale_for([])
         self._end = 2
         self.setToolTip('Final exact evaluations from each engine’s completed search. Scores are from White’s perspective; positive favors White. Click a point to review that move.')
 
     def load(self, item, db, cursor):
-        key = (id(db), id(item), len(item.get('moves', [])), tuple((k, v.get('search_run_id')) for k,v in item.get('move_searches', {}).items()))
+        links = tuple((int(ply), link['search_run_id']) for ply, link in item.get('move_searches', {}).items())
+        key = (len(item.get('moves', [])), links, item['a_white'])
         self.cursor = cursor
+        if self._source[0] is not db or self._source[1] is not item:
+            self._source = (db, item)
+            self._load_key = None
+            self._evaluations.clear()
         if key == self._load_key:
             self.update()
             return
         self._load_key = key
         self.points = [[], []]
         self.last_ply = len(item.get('moves', []))
-        for key, link in item.get('move_searches', {}).items():
-            run = db.search_run(link['search_run_id'])
-            if not run: continue
-            fen = run['fen'].split()
-            turn = 1 if fen[1] == 'w' else -1
-            side = 0 if (turn == 1) == item['a_white'] else 1
-            lines = run.get('final_result', {}).get('lines', {})
-            value = white_cp(lines.get('1', lines.get(1)), turn)
-            ply = int(key)
+        for ply, search_id in links:
+            if search_id not in self._evaluations:
+                run = db.search_run(search_id)
+                if not run:
+                    continue
+                fen = run['fen'].split()
+                turn = 1 if fen[1] == 'w' else -1
+                lines = run.get('final_result', {}).get('lines', {})
+                value = white_cp(lines.get('1', lines.get(1)), turn)
+                self._evaluations[search_id] = (value, int(fen[5]), turn)
+            value, move, turn = self._evaluations[search_id]
             if value is not None:
-                self.points[side].append((ply, value / 100, int(fen[5]), turn))
+                side = 0 if (turn == 1) == item['a_white'] else 1
+                self.points[side].append((ply, value / 100, move, turn))
         for series in self.points: series.sort()
         self._scale = scale_for([q[1] for series in self.points for q in series])
         self._end = max([2,self.last_ply]+[q[0] for series in self.points for q in series])
@@ -64,6 +74,10 @@ class MoveEvaluationGraph(QWidget):
             halfmove = (move - 1) * 2 + (turn == -1) - (ply - 1)
             self.initial_move = halfmove // 2 + 1
             self.initial_black = bool(halfmove % 2)
+        else:
+            fen = item.get('fen', '').split()
+            self.initial_move = int(fen[5]) if fen else 1
+            self.initial_black = bool(fen and fen[1] == 'b')
         self.update()
 
     def plot_rect(self):

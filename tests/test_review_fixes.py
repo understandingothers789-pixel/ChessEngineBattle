@@ -43,3 +43,39 @@ def test_divergence_is_cleared_when_selected_lines_stop_differing():
     panels[1].lines={1: {'pv':['e2e4','e7e5']}}
     Window.mark_main_divergence(view)
     assert all(p.divergence_index is None for p in panels)
+
+
+def test_sprt_panel_updates_when_monitor_catches_up_with_saved_results(qtbot, db, profile):
+    from nocturne_battle.sequential import start_test, update_test
+
+    window = Window(db)
+    qtbot.addWidget(window)
+    games = schedule(openings(None), 1)
+    window.tournament.create([profile] * 2, [Limit()] * 2, games)
+    state = window.tournament.state
+    state['sprt'] = start_test()
+    for game in games:
+        game['result'] = '1/2-1/2'
+    window.match_changed()
+    assert '0 tested pairs' in window.confidence_stats.toPlainText()
+    update_test(state)
+    window.match_changed()
+    assert '1 tested pairs' in window.confidence_stats.toPlainText()
+    window.close()
+
+
+def test_legacy_move_review_works_without_local_engine_profiles(qtbot, db, profile):
+    from nocturne_battle.runtime import new_match_state
+
+    window = Window(db)
+    qtbot.addWidget(window)
+    games = schedule(openings(None), 1)
+    games[0]['moves'] = ['e2e4']
+    state = new_match_state([profile] * 2, [Limit()] * 2, games)
+    state['review_only'] = True
+    window.tournament.load_new(state)
+    window.select_game(0)
+    window.original_thinking()
+    assert 'Legacy move' in window.status.text()
+    assert not window.profiles
+    window.close()
